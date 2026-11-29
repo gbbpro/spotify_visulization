@@ -10,10 +10,12 @@ import { updateSettings, useSettings } from "@/lib/settings";
 import Visualizer, { VISUALIZER_MODES, type VisualizerMode } from "./Visualizer";
 import SearchPanel from "./SearchPanel";
 import SettingsPanel from "./SettingsPanel";
+import NowPlayingPanel, { type NowPlayingTab } from "./NowPlayingPanel";
 import {
   DevicesIcon,
   ExpandIcon,
   MicIcon,
+  QueueIcon,
   ShuffleIcon,
   SlidersIcon,
   NextIcon,
@@ -60,9 +62,9 @@ export default function Player() {
   const mode = useSyncExternalStore(subscribeMode, readMode, () => "aurora" as VisualizerMode);
   const setMode = writeMode;
   const [showSearch, setShowSearch] = useState(false);
-  const [searchAlbumId, setSearchAlbumId] = useState<string | null>(null);
   const [showDevices, setShowDevices] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [nowPlayingTab, setNowPlayingTab] = useState<NowPlayingTab | null>(null);
   const settings = useSettings();
   const mic = useMicAnalyser(settings.mic, settings.micSensitivity);
   const micOn = mic.status === "on";
@@ -89,7 +91,7 @@ export default function Player() {
       if (idleTimer.current) clearTimeout(idleTimer.current);
     };
   }, [wake]);
-  const hideUi = idle && (pb.isPlaying || micOn) && !showSearch && !showDevices && !showSettings;
+  const hideUi = idle && (pb.isPlaying || micOn) && !showSearch && !showDevices && !showSettings && !nowPlayingTab;
 
   useWakeLock(settings.keepAwake && (pb.isPlaying || micOn));
 
@@ -115,9 +117,9 @@ export default function Player() {
         setMode(VISUALIZER_MODES[(i + 1) % VISUALIZER_MODES.length].id);
       } else if (e.key === "Escape") {
         setShowSettings(false);
+        setNowPlayingTab(null);
         setShowDevices(false);
         setShowSearch(false);
-        setSearchAlbumId(null);
       } else if (e.key === "/") {
         e.preventDefault();
         setShowSearch(true);
@@ -142,6 +144,7 @@ export default function Player() {
   const volume = pb.device?.volume_percent ?? null;
 
   const openDevices = () => {
+    setNowPlayingTab(null);
     setShowDevices((v) => !v);
     pb.refreshDevices();
   };
@@ -260,15 +263,13 @@ export default function Player() {
         {showSearch && (
           <div className="pointer-events-auto absolute inset-x-0 top-20 flex justify-center px-4">
             <SearchPanel
-              key={searchAlbumId ?? "search"}
-              initialAlbumId={searchAlbumId}
               currentTrackUri={pb.track?.uri ?? null}
               onPlayTrack={pb.playUri}
+              onQueueTrack={pb.addToQueue}
               onPlayAlbum={pb.playContext}
               onClose={() => {
                 setShowSearch(false);
-                setSearchAlbumId(null);
-              }}
+                      }}
             />
           </div>
         )}
@@ -313,7 +314,7 @@ export default function Player() {
 
         {/* Bottom controls */}
         <footer className="app-footer pointer-events-auto absolute inset-x-0 bottom-0 p-3 sm:p-5">
-          <div className="glass mx-auto grid max-w-5xl grid-cols-1 items-center gap-3 rounded-2xl p-3 sm:grid-cols-[1fr_auto_1fr] sm:gap-6 sm:p-4">
+          <div className="glass mx-auto grid max-w-5xl grid-cols-1 items-center gap-3 rounded-2xl p-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-6 sm:p-4">
             {/* Track info */}
             <div className="flex min-w-0 items-center gap-3">
               {pb.track?.imageUrl ? (
@@ -332,10 +333,10 @@ export default function Player() {
                       <button
                         className="hover:text-white hover:underline"
                         onClick={() => {
-                          setSearchAlbumId(pb.track!.albumId);
-                          setShowSearch(true);
+                          setShowDevices(false);
+                          setNowPlayingTab((t) => (t === "album" ? null : "album"));
                         }}
-                        title="Open album"
+                        title="Show album tracks"
                       >
                         {pb.track.album}
                       </button>
@@ -401,14 +402,40 @@ export default function Player() {
             {/* Device + volume */}
             <div className="relative flex items-center justify-end gap-3">
               <button
+                className={`icon-btn ${nowPlayingTab ? "!text-[#1ed760]" : "text-white/70"}`}
+                onClick={() => {
+                  setShowDevices(false);
+                  setNowPlayingTab((t) => (t ? null : "queue"));
+                }}
+                aria-label="Up next and album tracks"
+                aria-expanded={!!nowPlayingTab}
+                title="Up next"
+              >
+                <QueueIcon width={18} height={18} />
+              </button>
+              {nowPlayingTab && (
+                <div className="absolute bottom-full right-0 z-10 mb-9">
+                  <NowPlayingPanel
+                    tab={nowPlayingTab}
+                    onTab={setNowPlayingTab}
+                    track={pb.track}
+                    queueVersion={pb.queueVersion}
+                    onSkipTo={pb.skipForward}
+                    onPlayAlbum={pb.playContext}
+                    onClose={() => setNowPlayingTab(null)}
+                  />
+                </div>
+              )}
+              <button
                 className={`flex min-w-0 items-center gap-2 rounded-full px-2 py-1 text-xs hover:bg-white/10 ${
                   pb.isLocal ? "text-[#1ed760]" : "text-white/70"
                 }`}
                 onClick={openDevices}
                 aria-label="Choose device"
+                title={pb.device?.name ? `Playing on ${pb.device.name}` : "No active device"}
               >
                 <DevicesIcon width={18} height={18} />
-                <span className="max-w-[9rem] truncate">{pb.device?.name ?? "No device"}</span>
+                <span className="hidden max-w-[9rem] truncate 2xl:inline">{pb.device?.name ?? "No device"}</span>
               </button>
               {volume !== null && (
                 <div className="hidden items-center gap-2 sm:flex">

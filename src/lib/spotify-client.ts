@@ -111,6 +111,12 @@ export type ApiAlbumTrack = {
   artists: { name: string }[];
 };
 
+export type ApiQueue = {
+  currently_playing: ApiTrack | null;
+  /** Upcoming items; episodes and local files can appear with partial data. */
+  queue: (ApiTrack | null)[];
+};
+
 export type ApiDevice = {
   id: string | null;
   is_active: boolean;

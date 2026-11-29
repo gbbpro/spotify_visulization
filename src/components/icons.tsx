@@ -48,3 +48,9 @@ export const SlidersIcon = (p: SVGProps<SVGSVGElement>) => (
 export const MicIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base({ fill: "none", stroke: "currentColor", strokeWidth: 2, ...p })}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" strokeLinecap="round" /></svg>
 );
+export const QueueIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base({ fill: "none", stroke: "currentColor", strokeWidth: 2, ...p })}><path d="M4 6h12M4 11h12M4 16h7" strokeLinecap="round" /><path d="M15 14.5v5l4.5-2.5-4.5-2.5Z" fill="currentColor" strokeLinejoin="round" /></svg>
+);
+export const QueueAddIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base({ fill: "none", stroke: "currentColor", strokeWidth: 2, ...p })}><path d="M4 6h12M4 11h12M4 16h7M17 14v6M14 17h6" strokeLinecap="round" /></svg>
+);

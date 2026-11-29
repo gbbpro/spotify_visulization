@@ -1,23 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  type ApiAlbum,
-  type ApiAlbumTrack,
-  type ApiTrack,
-  pickImage,
-  spotify,
-} from "@/lib/spotify-client";
-import { CloseIcon, PlayIcon, SearchIcon } from "./icons";
+import { type ApiAlbum, type ApiTrack, pickImage, spotify } from "@/lib/spotify-client";
+import { AlbumTrackList, useAlbum } from "./AlbumTrackList";
+import { CloseIcon, PlayIcon, QueueAddIcon, SearchIcon } from "./icons";
 
 type Tab = "track" | "album";
-
-type AlbumDetail = ApiAlbum & { tracks: { items: ApiAlbumTrack[] } };
-
-function formatTime(ms: number) {
-  const s = Math.floor(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
 
 function smallest(images: { url: string; width?: number | null }[]) {
   return pickImage(images.slice(-1))?.url ?? "";
@@ -25,12 +13,14 @@ function smallest(images: { url: string; width?: number | null }[]) {
 
 export default function SearchPanel({
   onPlayTrack,
+  onQueueTrack,
   onPlayAlbum,
   onClose,
   initialAlbumId,
   currentTrackUri,
 }: {
   onPlayTrack: (uri: string) => void;
+  onQueueTrack: (uri: string) => Promise<boolean>;
   onPlayAlbum: (albumUri: string, startAtTrackUri?: string) => void;
   onClose: () => void;
   /** Open straight into this album (e.g. the one that's playing). */
@@ -145,13 +135,13 @@ export default function SearchPanel({
         )}
 
         {shownTracks.map((t) => (
-          <li key={t.id}>
+          <li key={t.id} className="group flex items-center rounded-lg hover:bg-white/10">
             <button
               onClick={() => {
                 onPlayTrack(t.uri);
                 onClose();
               }}
-              className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-white/10"
+              className="flex min-w-0 flex-1 items-center gap-3 px-2 py-2 text-left"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={smallest(t.album.images)} alt="" className="h-10 w-10 rounded bg-white/10 object-cover" />
@@ -162,6 +152,7 @@ export default function SearchPanel({
                 </span>
               </span>
             </button>
+            <QueueButton uri={t.uri} name={t.name} onQueue={onQueueTrack} />
           </li>
         ))}
 
@@ -197,6 +188,34 @@ export default function SearchPanel({
   );
 }
 
+function QueueButton({
+  uri,
+  name,
+  onQueue,
+}: {
+  uri: string;
+  name: string;
+  onQueue: (uri: string) => Promise<boolean>;
+}) {
+  const [state, setState] = useState<"idle" | "added" | "failed">("idle");
+  return (
+    <button
+      onClick={async () => setState((await onQueue(uri)) ? "added" : "failed")}
+      disabled={state === "added"}
+      className={`mr-2 flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs transition ${
+        state === "added"
+          ? "text-[#1ed760]"
+          : "text-white/70 opacity-0 hover:bg-white/15 hover:text-white group-hover:opacity-100 focus-visible:opacity-100"
+      }`}
+      aria-label={`Add ${name} to queue`}
+      title="Add to queue"
+    >
+      <QueueAddIcon width={16} height={16} />
+      {state === "added" ? "Queued" : state === "failed" ? "Failed" : ""}
+    </button>
+  );
+}
+
 function AlbumView({
   albumId,
   currentTrackUri,
@@ -210,21 +229,7 @@ function AlbumView({
   onClose: () => void;
   onPlay: (albumUri: string, trackUri?: string) => void;
 }) {
-  const [album, setAlbum] = useState<AlbumDetail | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    spotify<AlbumDetail>(`/albums/${encodeURIComponent(albumId)}`)
-      .then((a) => !cancelled && setAlbum(a))
-      .catch(() => !cancelled && setFailed(true));
-    return () => {
-      cancelled = true;
-    };
-  }, [albumId]);
-
-  const items = album?.tracks?.items ?? [];
-  const multiDisc = items.some((t) => t.disc_number > 1);
+  const { album, failed } = useAlbum(albumId);
 
   return (
     <div
@@ -264,40 +269,7 @@ function AlbumView({
               </button>
             </div>
           </div>
-
-          <ol className="mt-3 max-h-[45vh] overflow-y-auto">
-            {items.map((t, i) => {
-              const playing = t.uri === currentTrackUri;
-              const newDisc = multiDisc && (i === 0 || items[i - 1].disc_number !== t.disc_number);
-              return (
-                <li key={t.id ?? `${t.disc_number}-${t.track_number}`}>
-                  {newDisc && (
-                    <div className="px-2 pb-1 pt-2 text-[11px] uppercase tracking-wide text-white/45">
-                      Disc {t.disc_number}
-                    </div>
-                  )}
-                  <button
-                    onClick={() => onPlay(album.uri, t.uri)}
-                    className="group flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-white/10"
-                  >
-                    <span className={`w-5 text-right text-xs tabular-nums ${playing ? "text-[#1ed760]" : "text-white/45"}`}>
-                      <span className="group-hover:hidden">{playing ? "♪" : t.track_number}</span>
-                      <PlayIcon width={12} height={12} className="ml-auto hidden group-hover:block" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className={`block truncate text-sm ${playing ? "text-[#1ed760]" : "text-white"}`}>{t.name}</span>
-                      {t.artists.map((a) => a.name).join(", ") !== album.artists.map((a) => a.name).join(", ") && (
-                        <span className="block truncate text-xs text-white/55">
-                          {t.artists.map((a) => a.name).join(", ")}
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-xs tabular-nums text-white/45">{formatTime(t.duration_ms)}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
+          <AlbumTrackList album={album} currentTrackUri={currentTrackUri} onPlay={onPlay} className="mt-3 max-h-[45vh]" />
         </>
       )}
     </div>

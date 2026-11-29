@@ -60,6 +60,8 @@ export function usePlayback({ onSignedOut }: { onSignedOut: () => void }) {
   const [track, setTrack] = useState<NowPlaying | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [shuffle, setShuffle] = useState(false);
+  /** Bumps when the queue is changed from this app, so Up Next refetches. */
+  const [queueVersion, setQueueVersion] = useState(0);
   const [device, setDevice] = useState<ApiDevice | null>(null);
   const [devices, setDevices] = useState<ApiDevice[]>([]);
   const [sdkStatus, setSdkStatus] = useState<SdkStatus>("loading");
@@ -303,6 +305,36 @@ export function usePlayback({ onSignedOut }: { onSignedOut: () => void }) {
     return act(() => spotify(`/me/player/shuffle?state=${nextState}`, { method: "PUT" }));
   }, [act, shuffle]);
 
+  /** Adds a track to the end of Spotify's queue. Resolves to whether it worked. */
+  const addToQueue = useCallback(
+    async (uri: string) => {
+      setError(null);
+      try {
+        await spotify(`/me/player/queue?uri=${encodeURIComponent(uri)}`, { method: "POST" });
+        setQueueVersion((v) => v + 1);
+        return true;
+      } catch (err) {
+        handleError(err);
+        return false;
+      }
+    },
+    [handleError],
+  );
+
+  /**
+   * Jumps ahead to a song in Up Next. Spotify has no "play queue item"
+   * command, so this skips forward the right number of times.
+   */
+  const skipForward = useCallback(
+    (count: number) =>
+      act(async () => {
+        for (let i = 0; i < count; i++) {
+          await spotify("/me/player/next", { method: "POST" });
+        }
+      }),
+    [act],
+  );
+
   const seek = useCallback(
     (ms: number) => {
       setProgress(ms, isPlaying);
@@ -368,6 +400,9 @@ export function usePlayback({ onSignedOut }: { onSignedOut: () => void }) {
     isPlaying,
     shuffle,
     toggleShuffle,
+    addToQueue,
+    skipForward,
+    queueVersion,
     device,
     devices,
     isLocal,

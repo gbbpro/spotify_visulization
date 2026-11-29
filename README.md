@@ -4,7 +4,8 @@ A personal Next.js player for your Spotify account, with a full-screen visualize
 
 - **Plays in the browser** as its own Spotify Connect device (Web Playback SDK), or **remote-controls** whatever device is already playing (phone, desktop app, speakers).
 - **Six visualizer styles**: Aurora, Orbit (a spinning record with a progress ring), Waves, Tunnel, Kaleido (a kaleidoscope made from the cover) and Mosaic (the cover as rippling tiles). Colors come from the album art and fade between tracks. Motion slows when you pause and pulses when the track changes.
-- Search songs and albums, play whole albums, play/pause, skip, seek, volume and device switching.
+- Search songs and albums, play whole albums, add songs to the queue, play/pause, skip, seek, volume and device switching.
+- **Up next & album dropdown** (queue button in the player bar, or click the album name): see what's coming up and skip ahead to any of it, or browse the current album's tracks and jump to one.
 - **Microphone mode** (mic button, top right): the visuals react to the actual beat and frequencies of whatever's playing in the room, including another device or a record player. It needs speakers, not headphones.
 - **Per-style settings** (sliders button): intensity, speed and density for each style, saved in the browser.
 - **Installable app** with its own window, a screen wake lock while music plays, shuffle, and media-key / lock-screen controls.
