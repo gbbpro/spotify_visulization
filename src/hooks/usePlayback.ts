@@ -21,6 +21,8 @@ export type NowPlaying = {
   name: string;
   artists: string;
   album: string;
+  /** Spotify album id (null for episodes or local files). */
+  albumId: string | null;
   imageUrl: string | null;
   durationMs: number;
 };
@@ -114,6 +116,7 @@ export function usePlayback({ onSignedOut }: { onSignedOut: () => void }) {
               name: item.name,
               artists: item.artists.map((a) => a.name).join(", "),
               album: item.album?.name ?? "",
+              albumId: item.album?.id ?? null,
               imageUrl: pickImage(item.album?.images)?.url ?? null,
               durationMs: item.duration_ms,
             },
@@ -206,6 +209,7 @@ export function usePlayback({ onSignedOut }: { onSignedOut: () => void }) {
                     name: t.name,
                     artists: t.artists.map((a) => a.name).join(", "),
                     album: t.album.name,
+                    albumId: t.album.uri.split(":")[2] ?? null,
                     imageUrl: pickImage(t.album.images)?.url ?? null,
                     durationMs: t.duration_ms,
                   },
@@ -323,18 +327,31 @@ export function usePlayback({ onSignedOut }: { onSignedOut: () => void }) {
     }
   }, [handleError]);
 
-  const playUri = useCallback(
-    (uri: string) =>
+  /** Starts playback on the active device, or this browser if nothing is active. */
+  const startPlayback = useCallback(
+    (body: Record<string, unknown>) =>
       act(async () => {
         const target = device?.id ?? sdkDeviceIdRef.current;
         if (!target) throw new Error("No device available. Open Spotify somewhere or allow the in-browser player.");
         if (target === sdkDeviceIdRef.current) await playerRef.current?.activateElement();
         await spotify(`/me/player/play?device_id=${encodeURIComponent(target)}`, {
           method: "PUT",
-          json: { uris: [uri] },
+          json: body,
         });
       }),
     [act, device?.id],
+  );
+
+  const playUri = useCallback((uri: string) => startPlayback({ uris: [uri] }), [startPlayback]);
+
+  /** Plays an album (or playlist) from the top, or from a given track in it. */
+  const playContext = useCallback(
+    (contextUri: string, startAtTrackUri?: string) =>
+      startPlayback({
+        context_uri: contextUri,
+        ...(startAtTrackUri ? { offset: { uri: startAtTrackUri } } : {}),
+      }),
+    [startPlayback],
   );
 
   return {
@@ -358,6 +375,7 @@ export function usePlayback({ onSignedOut }: { onSignedOut: () => void }) {
     transferTo,
     refreshDevices,
     playUri,
+    playContext,
   };
 }
 

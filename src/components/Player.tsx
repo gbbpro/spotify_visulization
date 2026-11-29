@@ -52,6 +52,7 @@ export default function Player() {
   const mode = useSyncExternalStore(subscribeMode, readMode, () => "aurora" as VisualizerMode);
   const setMode = writeMode;
   const [showSearch, setShowSearch] = useState(false);
+  const [searchAlbumId, setSearchAlbumId] = useState<string | null>(null);
   const [showDevices, setShowDevices] = useState(false);
   const [idle, setIdle] = useState(false);
   const [, setTick] = useState(0);
@@ -101,6 +102,7 @@ export default function Player() {
       } else if (e.key === "Escape") {
         setShowDevices(false);
         setShowSearch(false);
+        setSearchAlbumId(null);
       } else if (e.key === "/") {
         e.preventDefault();
         setShowSearch(true);
@@ -174,7 +176,17 @@ export default function Player() {
 
         {showSearch && (
           <div className="pointer-events-auto absolute inset-x-0 top-20 flex justify-center px-4">
-            <SearchPanel onPlay={pb.playUri} onClose={() => setShowSearch(false)} />
+            <SearchPanel
+              key={searchAlbumId ?? "search"}
+              initialAlbumId={searchAlbumId}
+              currentTrackUri={pb.track?.uri ?? null}
+              onPlayTrack={pb.playUri}
+              onPlayAlbum={pb.playContext}
+              onClose={() => {
+                setShowSearch(false);
+                setSearchAlbumId(null);
+              }}
+            />
           </div>
         )}
 
@@ -229,7 +241,24 @@ export default function Player() {
               )}
               <div className="min-w-0">
                 <div className="truncate text-sm font-semibold">{pb.track?.name ?? "—"}</div>
-                <div className="truncate text-xs text-white/65">{pb.track?.artists ?? ""}</div>
+                <div className="truncate text-xs text-white/65">
+                  {pb.track?.artists ?? ""}
+                  {pb.track?.albumId && (
+                    <>
+                      {" · "}
+                      <button
+                        className="hover:text-white hover:underline"
+                        onClick={() => {
+                          setSearchAlbumId(pb.track!.albumId);
+                          setShowSearch(true);
+                        }}
+                        title="Open album"
+                      >
+                        {pb.track.album}
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
 

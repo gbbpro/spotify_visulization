@@ -87,7 +87,28 @@ export type ApiTrack = {
   name: string;
   duration_ms: number;
   artists: { name: string }[];
-  album: { name: string; images: ApiImage[] };
+  album: { id: string; name: string; images: ApiImage[] };
+};
+
+export type ApiAlbum = {
+  id: string;
+  uri: string;
+  name: string;
+  album_type: string;
+  release_date: string;
+  total_tracks: number;
+  artists: { name: string }[];
+  images: ApiImage[];
+};
+
+export type ApiAlbumTrack = {
+  id: string;
+  uri: string;
+  name: string;
+  track_number: number;
+  disc_number: number;
+  duration_ms: number;
+  artists: { name: string }[];
 };
 
 export type ApiDevice = {
