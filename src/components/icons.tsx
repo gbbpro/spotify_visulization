@@ -39,3 +39,12 @@ export const CloseIcon = (p: SVGProps<SVGSVGElement>) => (
 export const BarsMark = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><rect x="3" y="10" width="3" height="8" rx="1.5" /><rect x="8" y="5" width="3" height="14" rx="1.5" /><rect x="13" y="8" width="3" height="10" rx="1.5" /><rect x="18" y="12" width="3" height="6" rx="1.5" /></svg>
 );
+export const ShuffleIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base({ fill: "none", stroke: "currentColor", strokeWidth: 2, ...p })}><path d="M3 7h3.5c2 0 3.2 1 4.3 2.6l2.4 4.8C14.3 16 15.5 17 17.5 17H21M3 17h3.5c1.4 0 2.4-.5 3.2-1.4M14.3 8.4C15.1 7.5 16.1 7 17.5 7H21" strokeLinecap="round" strokeLinejoin="round" /><path d="m18.5 4.5 2.5 2.5-2.5 2.5M18.5 14.5l2.5 2.5-2.5 2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+);
+export const SlidersIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base({ fill: "none", stroke: "currentColor", strokeWidth: 2, ...p })}><path d="M4 7h9M17 7h3M4 17h3M11 17h9" strokeLinecap="round" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
+);
+export const MicIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base({ fill: "none", stroke: "currentColor", strokeWidth: 2, ...p })}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" strokeLinecap="round" /></svg>
+);

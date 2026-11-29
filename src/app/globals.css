@@ -128,3 +128,32 @@ body {
     animation: none;
   }
 }
+
+/* ---- Installed-app layout ----
+   In a window-controls-overlay window the header sits in the title-bar strip,
+   beside (never under) the OS window buttons, and dragging it moves the window.
+   On phones it clears the notch / status bar and home indicator. */
+.app-header {
+  top: env(titlebar-area-y, 0px);
+  left: env(titlebar-area-x, 0px);
+  width: env(titlebar-area-width, 100%);
+  padding-top: max(1rem, env(safe-area-inset-top));
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+@media (display-mode: window-controls-overlay) {
+  .app-header {
+    padding-top: 0.5rem;
+    app-region: drag;
+    -webkit-app-region: drag;
+  }
+  .app-header button,
+  .app-header select,
+  .app-header form {
+    app-region: no-drag;
+    -webkit-app-region: no-drag;
+  }
+}
+.app-footer {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}

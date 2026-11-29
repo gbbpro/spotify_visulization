@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 import { DEFAULT_PALETTE, type Palette, type RGB, extractPalette, mix, rgba } from "@/lib/palette";
+import type { StyleSettings } from "@/lib/settings";
+import { type AudioFeatures, SPECTRUM_BANDS } from "@/hooks/useMicAnalyser";
 
 export type VisualizerMode = "aurora" | "orbit" | "waves" | "tunnel" | "kaleido" | "mosaic";
 
@@ -14,6 +16,16 @@ export const VISUALIZER_MODES: { id: VisualizerMode; label: string }[] = [
   { id: "mosaic", label: "Mosaic" },
 ];
 
+/** What the "density" slider changes in each style. */
+export const DENSITY_LABEL: Record<VisualizerMode, string> = {
+  aurora: "Color blobs",
+  orbit: "Particles",
+  waves: "Wave layers",
+  tunnel: "Rings",
+  kaleido: "Mirror segments",
+  mosaic: "Tile count",
+};
+
 type Props = {
   mode: VisualizerMode;
   imageUrl: string | null;
@@ -21,6 +33,9 @@ type Props = {
   isPlaying: boolean;
   durationMs: number;
   getProgressMs: () => number;
+  style: StyleSettings;
+  /** Live microphone features; inactive when mic mode is off. */
+  audio: RefObject<AudioFeatures>;
 };
 
 type Particle = { r: number; a: number; speed: number; size: number; color: number; wobble: number };
@@ -90,24 +105,26 @@ export default function Visualizer(props: Props) {
     const ro = new ResizeObserver(resize);
     ro.observe(canvas);
 
-    const particles: Particle[] = Array.from({ length: 320 }, () => ({
+    const makeParticle = (): Particle => ({
       r: 0.18 + Math.random() ** 0.7 * 0.62,
       a: Math.random() * Math.PI * 2,
       speed: (0.05 + Math.random() * 0.25) * (Math.random() < 0.5 ? 1 : -1),
       size: 0.6 + Math.random() * 2.2,
       color: Math.floor(Math.random() * 5),
       wobble: Math.random() * Math.PI * 2,
-    }));
+    });
+    const particles: Particle[] = Array.from({ length: 320 }, makeParticle);
 
     const palette = clonePalette(DEFAULT_PALETTE);
     let energy = 0.2;
+    let kick = 0; // short pulse on each detected beat (mic mode)
+    let seenBeats = 0;
     let t = 0;
     let last = performance.now();
     let lastMode: VisualizerMode | null = null;
 
     // Tunnel: rings at depths 0..1 (1 = far away), spawned at the far end.
-    const RINGS = 28;
-    const rings = Array.from({ length: RINGS }, (_, i) => ({ z: (i + 1) / RINGS, color: i % 5 }));
+    const rings = Array.from({ length: 28 }, (_, i) => ({ z: (i + 1) / 28, color: i % 5 }));
     let ringSpawn = 0;
 
     // Kaleido: the art mirrored into a 2x2 tile so it repeats seamlessly.
@@ -142,7 +159,11 @@ export default function Visualizer(props: Props) {
       raf = requestAnimationFrame(frame);
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      const { mode, isPlaying, durationMs, getProgressMs } = live.current;
+      const { mode, isPlaying, durationMs, getProgressMs, style } = live.current;
+      const audio = live.current.audio.current;
+      const mic = !!audio?.active;
+      const I = style.intensity;
+      const density = style.density;
 
       // Ease palette, energy and the track-change burst.
       const k = 1 - Math.exp(-dt * 2.2);
@@ -150,10 +171,22 @@ export default function Visualizer(props: Props) {
         palette.colors[i] = mix(palette.colors[i], target.current.colors[i], k);
       }
       palette.background = mix(palette.background, target.current.background, k);
-      energy += ((isPlaying ? 1 : 0.12) - energy) * (1 - Math.exp(-dt * 1.5));
+      // With the mic on, loudness drives energy and beats fire short kicks.
+      const energyTarget = mic ? Math.min(1.4, 0.2 + audio.level * 0.95) : isPlaying ? 1 : 0.12;
+      energy += (energyTarget - energy) * (1 - Math.exp(-dt * (mic ? 9 : 1.5)));
+      if (mic && audio.beats !== seenBeats) {
+        seenBeats = audio.beats;
+        kick = 1;
+      }
+      kick *= Math.exp(-dt * 6);
       burst.current *= Math.exp(-dt * 1.8);
+      const pulse = kick * 0.6 * I; // beat pulse, scaled by intensity
+      const bass = mic ? audio.bass : 0;
+      const treble = mic ? audio.treble : 0;
+      const band = (u: number) => (mic ? audio.spectrum[Math.min(SPECTRUM_BANDS - 1, Math.floor(u * SPECTRUM_BANDS))] : 0);
 
-      const speed = (reduceMotion.matches ? 0.3 : 1) * (0.15 + 0.85 * energy + burst.current * 1.5);
+      const speed =
+        style.speed * (reduceMotion.matches ? 0.3 : 1) * (0.15 + 0.85 * energy + burst.current * 1.5 + kick * 0.6);
       t += dt * speed;
 
       const progress = durationMs > 0 ? Math.min(1, Math.max(0, getProgressMs() / durationMs)) : 0;
@@ -182,11 +215,14 @@ export default function Visualizer(props: Props) {
         ctx.fillStyle = rgba(palette.background);
         ctx.fillRect(0, 0, w, h);
         const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, m * 0.25);
-        core.addColorStop(0, rgba(palette.colors[2], 0.25 * (0.3 + 0.7 * energy)));
+        core.addColorStop(0, rgba(palette.colors[2], Math.min(0.8, 0.25 * (0.3 + 0.7 * energy) * I + pulse * 0.3)));
         core.addColorStop(1, rgba(palette.colors[2], 0));
         ctx.fillStyle = core;
         ctx.fillRect(0, 0, w, h);
 
+        const count = Math.round(28 * density);
+        while (rings.length < count) rings.push({ z: Math.random(), color: ringSpawn++ % 5 });
+        if (rings.length > count) rings.length = count;
         const advance = step * 0.32;
         for (const r of rings) {
           r.z -= advance * r.z; // perspective: rings speed up as they get close
@@ -207,8 +243,8 @@ export default function Visualizer(props: Props) {
           if (radius > m * 1.6) continue;
           const fade = Math.min(1, (1 - r.z) * 2.5) * Math.min(1, r.z * 12);
           const twist = t * 0.25 + r.z * 2.2 + prog * Math.PI;
-          ctx.strokeStyle = rgba(palette.colors[r.color], 0.75 * fade * (0.35 + 0.65 * energy));
-          ctx.lineWidth = Math.max(1, (2.4 / r.z) * (1 + burst.current));
+          ctx.strokeStyle = rgba(palette.colors[r.color], Math.min(1, 0.75 * fade * (0.35 + 0.65 * energy) * (0.6 + 0.4 * I) + pulse * 0.3));
+          ctx.lineWidth = Math.max(1, (2.4 / r.z) * (1 + burst.current + pulse * 1.5 + bass * 0.6 * I) * (0.6 + 0.4 * I));
           ctx.beginPath();
           for (let i = 0; i <= sides; i++) {
             const a = twist + (i / sides) * Math.PI * 2;
@@ -225,14 +261,15 @@ export default function Visualizer(props: Props) {
         const cx = w / 2;
         const cy = h / 2;
         const R = Math.hypot(w, h) / 2 + 2;
-        const segments = 10;
+        const segments = Math.max(3, Math.round(10 * density));
         const half = Math.PI / segments;
         const img = art.current;
         ctx.globalCompositeOperation = "source-over";
         ctx.fillStyle = rgba(palette.background);
         ctx.fillRect(0, 0, w, h);
 
-        const tileSize = Math.min(w, h) * (0.5 + 0.08 * Math.sin(t * 0.4)) * (1 + burst.current * 0.3);
+        const tileSize =
+          Math.min(w, h) * (0.5 + 0.08 * Math.sin(t * 0.4) * I) * (1 + burst.current * 0.3 + pulse * 0.25 + bass * 0.15 * I);
         for (let i = 0; i < segments * 2; i++) {
           ctx.save();
           ctx.translate(cx, cy);
@@ -279,14 +316,14 @@ export default function Visualizer(props: Props) {
         ctx.fillRect(0, 0, w, h);
         ctx.globalCompositeOperation = "lighter";
         const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.min(w, h) * 0.18);
-        glow.addColorStop(0, rgba(palette.colors[0], 0.35 * energy + burst.current * 0.4));
+        glow.addColorStop(0, rgba(palette.colors[0], Math.min(0.9, 0.35 * energy * I + burst.current * 0.4 + pulse * 0.5)));
         glow.addColorStop(1, rgba(palette.colors[0], 0));
         ctx.fillStyle = glow;
         ctx.fillRect(0, 0, w, h);
       }
 
       function drawMosaic() {
-        const cell = Math.max(18, Math.min(w, h) / 20);
+        const cell = Math.max(10, Math.min(w, h) / (20 * density));
         const cols = Math.ceil(w / cell);
         const rows = Math.ceil(h / cell);
         const img = art.current;
@@ -322,7 +359,10 @@ export default function Visualizer(props: Props) {
             // Two overlapping waves roll out from the middle; a ring sweeps outward on track change.
             const wave = Math.sin(d * 0.55 - t * 2.4) * 0.5 + Math.sin((x + y) * 0.25 + t * 1.3) * 0.25;
             const hit = burst.current > 0.02 ? Math.max(0, 1 - Math.abs(d - rippleR) / 2.5) * burst.current : 0;
-            const size = cell * Math.min(0.96, 0.5 + (0.12 + 0.3 * energy) * wave + 0.3 * energy + hit * 0.5);
+            // In mic mode each column also follows its slice of the spectrum.
+            const spec = mic ? band(x / cols) * 0.45 * I : 0;
+            const size =
+              cell * Math.min(0.98, Math.max(0.08, 0.5 + (0.12 + 0.3 * energy) * wave * I + 0.3 * energy + hit * 0.5 + spec + pulse * 0.15));
             let c: RGB;
             if (tiles.data) {
               const i = (y * cols + x) * 4;
@@ -349,13 +389,15 @@ export default function Visualizer(props: Props) {
         lowCtx.fillRect(0, 0, lw, lh);
         lowCtx.globalCompositeOperation = "lighter";
         const m = Math.max(lw, lh);
-        for (let i = 0; i < 6; i++) {
+        const blobs = Math.max(2, Math.round(6 * density));
+        for (let i = 0; i < blobs; i++) {
           const c = palette.colors[i % 5];
           const x = lw * (0.5 + 0.38 * Math.sin(t * (0.21 + i * 0.07) + i * 1.7));
           const y = lh * (0.5 + 0.36 * Math.cos(t * (0.17 + i * 0.05) + i * 2.3));
-          const r = m * (0.32 + 0.12 * Math.sin(t * 0.9 + i)) * (1 + burst.current * 0.4);
+          const r =
+            m * (0.32 + 0.12 * Math.sin(t * 0.9 + i) * I) * (1 + burst.current * 0.4 + pulse * 0.35 + bass * 0.3 * I) * Math.sqrt(6 / blobs);
           const g = lowCtx.createRadialGradient(x, y, 0, x, y, r);
-          g.addColorStop(0, rgba(c, 0.5 * (0.45 + 0.55 * energy)));
+          g.addColorStop(0, rgba(c, Math.min(0.9, 0.5 * (0.45 + 0.55 * energy) * (0.55 + 0.45 * I))));
           g.addColorStop(1, rgba(c, 0));
           lowCtx.fillStyle = g;
           lowCtx.fillRect(0, 0, lw, lh);
@@ -379,17 +421,22 @@ export default function Visualizer(props: Props) {
         ctx.fillStyle = glow;
         ctx.fillRect(0, 0, w, h);
 
+        const count = Math.round(320 * density);
+        while (particles.length < count) particles.push(makeParticle());
+        if (particles.length > count) particles.length = count;
+
         // Each particle is drawn as a short comet tail along its orbit.
         ctx.globalCompositeOperation = "lighter";
         ctx.lineCap = "round";
         const tail = 0.12 + 0.25 * energy;
         for (const p of particles) {
           p.a += p.speed * step * 1.6;
-          const r = m * 0.5 * p.r * (1 + 0.05 * Math.sin(t * 2 + p.wobble) + burst.current * 0.25);
+          const r =
+            m * 0.5 * p.r * (1 + 0.05 * I * Math.sin(t * 2 + p.wobble) + burst.current * 0.25 + pulse * 0.12 + treble * 0.08 * I * Math.sin(p.wobble * 3 + t * 6));
           const ry = r * 0.92;
           const a0 = p.a - Math.sign(p.speed) * tail * (0.3 + Math.abs(p.speed) * 2);
-          ctx.strokeStyle = rgba(palette.colors[p.color], 0.45 + 0.4 * energy);
-          ctx.lineWidth = p.size * (0.7 + 0.5 * energy);
+          ctx.strokeStyle = rgba(palette.colors[p.color], Math.min(1, (0.45 + 0.4 * energy) * (0.7 + 0.3 * I)));
+          ctx.lineWidth = p.size * (0.7 + 0.5 * energy) * (0.7 + 0.3 * I) * (1 + pulse * 0.6);
           ctx.beginPath();
           ctx.ellipse(cx, cy, r, ry, 0, Math.min(a0, p.a), Math.max(a0, p.a));
           ctx.stroke();
@@ -397,7 +444,7 @@ export default function Visualizer(props: Props) {
 
         // Spinning "record" in the middle, with a progress ring.
         ctx.globalCompositeOperation = "source-over";
-        const rr = m * 0.15;
+        const rr = m * 0.15 * (1 + pulse * 0.06);
         ctx.save();
         ctx.translate(cx, cy);
         ctx.rotate(t * 0.6);
@@ -441,11 +488,15 @@ export default function Visualizer(props: Props) {
         ctx.fillStyle = rgba(palette.background);
         ctx.fillRect(0, 0, w, h);
         ctx.globalCompositeOperation = "source-over";
-        const layers = 5;
+        const layers = Math.max(2, Math.round(5 * density));
+        const gap = 0.5 / layers;
         for (let i = 0; i < layers; i++) {
-          const c = palette.colors[i];
-          const baseY = h * (0.38 + i * 0.1);
-          const amp = h * (0.05 + 0.07 * energy) * (1 + burst.current * 0.8) * (1 - i * 0.08);
+          const c = palette.colors[i % 5];
+          const baseY = h * (0.38 + i * gap);
+          // In mic mode each layer rides its own slice of the spectrum (low layers = bass).
+          const bandLevel = band(1 - (i + 0.5) / layers);
+          const amp =
+            h * (0.05 + 0.07 * energy) * I * (1 + burst.current * 0.8 + pulse * 0.5 + bandLevel * 0.9) * Math.max(0.4, 1 - i * (0.4 / layers));
           const f1 = 1.4 + i * 0.35;
           const f2 = 3.1 + i * 0.5;
           ctx.beginPath();

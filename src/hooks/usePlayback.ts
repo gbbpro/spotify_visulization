@@ -59,6 +59,7 @@ function loadSdkScript(): Promise<void> {
 export function usePlayback({ onSignedOut }: { onSignedOut: () => void }) {
   const [track, setTrack] = useState<NowPlaying | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [shuffle, setShuffle] = useState(false);
   const [device, setDevice] = useState<ApiDevice | null>(null);
   const [devices, setDevices] = useState<ApiDevice[]>([]);
   const [sdkStatus, setSdkStatus] = useState<SdkStatus>("loading");
@@ -104,6 +105,7 @@ export function usePlayback({ onSignedOut }: { onSignedOut: () => void }) {
     }
     setDevice(state.device);
     setIsPlaying(state.is_playing);
+    setShuffle(state.shuffle_state);
     setProgress(state.progress_ms ?? 0, state.is_playing);
     const item = state.item;
     if (item && item.id) {
@@ -295,6 +297,12 @@ export function usePlayback({ onSignedOut }: { onSignedOut: () => void }) {
     [act],
   );
 
+  const toggleShuffle = useCallback(() => {
+    const nextState = !shuffle;
+    setShuffle(nextState);
+    return act(() => spotify(`/me/player/shuffle?state=${nextState}`, { method: "PUT" }));
+  }, [act, shuffle]);
+
   const seek = useCallback(
     (ms: number) => {
       setProgress(ms, isPlaying);
@@ -358,6 +366,8 @@ export function usePlayback({ onSignedOut }: { onSignedOut: () => void }) {
     loaded,
     track,
     isPlaying,
+    shuffle,
+    toggleShuffle,
     device,
     devices,
     isLocal,

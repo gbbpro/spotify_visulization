@@ -5,10 +5,14 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Spotify Visualizer",
   description: "A personal Spotify player with an album-art visualizer.",
+  applicationName: "Spotify Visualizer",
+  // iPhone/iPad "Add to Home Screen": full-screen, content under the status bar.
+  appleWebApp: { capable: true, title: "Visualizer", statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = {
   themeColor: "#000000",
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

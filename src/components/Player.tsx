@@ -3,11 +3,19 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { usePlayback } from "@/hooks/usePlayback";
+import { useMicAnalyser } from "@/hooks/useMicAnalyser";
+import { useWakeLock } from "@/hooks/useWakeLock";
+import { useMediaSession } from "@/hooks/useMediaSession";
+import { updateSettings, useSettings } from "@/lib/settings";
 import Visualizer, { VISUALIZER_MODES, type VisualizerMode } from "./Visualizer";
 import SearchPanel from "./SearchPanel";
+import SettingsPanel from "./SettingsPanel";
 import {
   DevicesIcon,
   ExpandIcon,
+  MicIcon,
+  ShuffleIcon,
+  SlidersIcon,
   NextIcon,
   PauseIcon,
   PlayIcon,
@@ -54,6 +62,10 @@ export default function Player() {
   const [showSearch, setShowSearch] = useState(false);
   const [searchAlbumId, setSearchAlbumId] = useState<string | null>(null);
   const [showDevices, setShowDevices] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const settings = useSettings();
+  const mic = useMicAnalyser(settings.mic, settings.micSensitivity);
+  const micOn = mic.status === "on";
   const [idle, setIdle] = useState(false);
   const [, setTick] = useState(0);
   const [scrub, setScrub] = useState<number | null>(null);
@@ -77,7 +89,9 @@ export default function Player() {
       if (idleTimer.current) clearTimeout(idleTimer.current);
     };
   }, [wake]);
-  const hideUi = idle && pb.isPlaying && !showSearch && !showDevices;
+  const hideUi = idle && (pb.isPlaying || micOn) && !showSearch && !showDevices && !showSettings;
+
+  useWakeLock(settings.keepAwake && (pb.isPlaying || micOn));
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -100,6 +114,7 @@ export default function Player() {
         const i = VISUALIZER_MODES.findIndex((m) => m.id === mode);
         setMode(VISUALIZER_MODES[(i + 1) % VISUALIZER_MODES.length].id);
       } else if (e.key === "Escape") {
+        setShowSettings(false);
         setShowDevices(false);
         setShowSearch(false);
         setSearchAlbumId(null);
@@ -114,6 +129,15 @@ export default function Player() {
   }, [mode, next, previous, setMode, toggleFullscreen, togglePlay, wake]);
 
   const duration = pb.track?.durationMs ?? 0;
+
+  // Keyboard media keys, headphone buttons and the lock-screen player.
+  useMediaSession(pb.track, pb.isPlaying, duration, pb.getProgressMs, {
+    play: () => !pb.isPlaying && pb.togglePlay(),
+    pause: () => pb.isPlaying && pb.togglePlay(),
+    next: pb.next,
+    previous: pb.previous,
+    seek: pb.seek,
+  });
   const progress = scrub ?? Math.min(duration, pb.getProgressMs());
   const volume = pb.device?.volume_percent ?? null;
 
@@ -135,11 +159,13 @@ export default function Player() {
         isPlaying={pb.isPlaying}
         durationMs={duration}
         getProgressMs={pb.getProgressMs}
+        style={settings.styles[mode]}
+        audio={mic.features}
       />
 
       <div className={`ui-layer ${hideUi ? "opacity-0" : "opacity-100"}`}>
         {/* Top bar */}
-        <header className="pointer-events-auto absolute inset-x-0 top-0 flex items-center justify-between gap-3 p-4 sm:p-5">
+        <header className="app-header pointer-events-auto absolute flex items-center justify-between gap-3 p-4 sm:p-5">
           <div className="flex items-center gap-2 text-sm font-semibold tracking-tight text-white/90">
             <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#1ed760] shadow-[0_0_12px_#1ed760]" />
             Visualizer
@@ -172,7 +198,27 @@ export default function Player() {
                 </button>
               ))}
             </div>
-            <button className="icon-btn glass" onClick={() => setShowSearch(true)} aria-label="Search (/)">
+            <button
+              className={`icon-btn glass ${settings.mic ? "!text-[#1ed760]" : ""}`}
+              onClick={() => updateSettings({ mic: !settings.mic })}
+              aria-label={settings.mic ? "Turn off microphone mode" : "Turn on microphone mode"}
+              aria-pressed={settings.mic}
+              title={settings.mic ? "Microphone mode on" : "React to microphone"}
+            >
+              <MicIcon width={18} height={18} />
+            </button>
+            <button
+              className={`icon-btn glass ${showSettings ? "!bg-white !text-black" : ""}`}
+              onClick={() => {
+                setShowSettings((v) => !v);
+                setShowSearch(false);
+              }}
+              aria-label="Visualizer settings"
+              aria-expanded={showSettings}
+            >
+              <SlidersIcon width={18} height={18} />
+            </button>
+            <button className="icon-btn glass" onClick={() => { setShowSearch(true); setShowSettings(false); }} aria-label="Search (/)">
               <SearchIcon width={18} height={18} />
             </button>
             <button className="icon-btn glass hidden sm:grid" onClick={toggleFullscreen} aria-label="Fullscreen (f)">
@@ -185,6 +231,31 @@ export default function Player() {
             </form>
           </div>
         </header>
+
+        {showSettings && (
+          <div className="pointer-events-auto absolute right-4 top-20 sm:right-5">
+            <SettingsPanel
+              mode={mode}
+              micStatus={mic.status}
+              micMessage={mic.message}
+              micFeatures={mic.features}
+              onClose={() => setShowSettings(false)}
+            />
+          </div>
+        )}
+
+        {/* Mic problems are shown even when settings are closed. */}
+        {!showSettings && mic.message && (
+          <div className="pointer-events-auto absolute inset-x-0 top-20 flex justify-center px-4">
+            <button
+              className="glass max-w-md rounded-xl px-4 py-2 text-sm text-red-200"
+              onClick={() => updateSettings({ mic: false })}
+              title="Turn off microphone mode"
+            >
+              {mic.message}
+            </button>
+          </div>
+        )}
 
         {showSearch && (
           <div className="pointer-events-auto absolute inset-x-0 top-20 flex justify-center px-4">
@@ -241,7 +312,7 @@ export default function Player() {
         </div>
 
         {/* Bottom controls */}
-        <footer className="pointer-events-auto absolute inset-x-0 bottom-0 p-3 sm:p-5">
+        <footer className="app-footer pointer-events-auto absolute inset-x-0 bottom-0 p-3 sm:p-5">
           <div className="glass mx-auto grid max-w-5xl grid-cols-1 items-center gap-3 rounded-2xl p-3 sm:grid-cols-[1fr_auto_1fr] sm:gap-6 sm:p-4">
             {/* Track info */}
             <div className="flex min-w-0 items-center gap-3">
@@ -277,6 +348,16 @@ export default function Player() {
             {/* Transport + progress */}
             <div className="flex w-full flex-col items-center gap-2 sm:w-[min(42vw,460px)]">
               <div className="flex items-center gap-4">
+                <button
+                  className={`icon-btn relative ${pb.shuffle ? "!text-[#1ed760]" : "text-white/60"}`}
+                  onClick={pb.toggleShuffle}
+                  aria-label={pb.shuffle ? "Turn shuffle off" : "Turn shuffle on"}
+                  aria-pressed={pb.shuffle}
+                  title="Shuffle"
+                >
+                  <ShuffleIcon width={18} height={18} />
+                  {pb.shuffle && <span className="absolute bottom-0.5 h-1 w-1 rounded-full bg-[#1ed760]" />}
+                </button>
                 <button className="icon-btn" onClick={pb.previous} aria-label="Previous">
                   <PrevIcon />
                 </button>
@@ -290,6 +371,7 @@ export default function Player() {
                 <button className="icon-btn" onClick={pb.next} aria-label="Next">
                   <NextIcon />
                 </button>
+                <span className="w-9" aria-hidden />
               </div>
               <div className="flex w-full items-center gap-2 text-[11px] tabular-nums text-white/60">
                 <span className="w-9 text-right">{formatTime(progress)}</span>
