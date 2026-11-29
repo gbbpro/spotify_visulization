@@ -1,0 +1,130 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+}
+
+html,
+body {
+  background: #000;
+  color: #fff;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  overscroll-behavior: none;
+}
+
+@layer components {
+  .glass {
+    background: rgba(12, 12, 16, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    backdrop-filter: blur(22px) saturate(140%);
+    -webkit-backdrop-filter: blur(22px) saturate(140%);
+  }
+
+  .ui-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    transition: opacity 600ms ease;
+  }
+
+  .icon-btn {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 9999px;
+    color: rgba(255, 255, 255, 0.82);
+    transition: color 150ms, background 150ms;
+  }
+  .icon-btn:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .btn-primary {
+    border-radius: 9999px;
+    background: #1ed760;
+    color: #000;
+    font-weight: 600;
+    font-size: 0.875rem;
+    padding: 0.6rem 1.25rem;
+    transition: transform 150ms, background 150ms;
+  }
+  .btn-primary:hover {
+    background: #3be477;
+    transform: scale(1.02);
+  }
+
+  .btn-secondary {
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    font-weight: 500;
+    font-size: 0.875rem;
+    padding: 0.6rem 1.25rem;
+  }
+  .btn-secondary:hover {
+    background: rgba(255, 255, 255, 0.2);
+  }
+
+  /* Slim range slider with a filled track (set --fill inline). */
+  .range {
+    appearance: none;
+    height: 4px;
+    border-radius: 9999px;
+    background: linear-gradient(to right, #fff var(--fill, 0%), rgba(255, 255, 255, 0.22) var(--fill, 0%));
+    cursor: pointer;
+  }
+  .range:hover {
+    background: linear-gradient(to right, #1ed760 var(--fill, 0%), rgba(255, 255, 255, 0.22) var(--fill, 0%));
+  }
+  .range:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+  .range::-webkit-slider-thumb {
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 9999px;
+    background: #fff;
+    opacity: 0;
+    transition: opacity 150ms;
+  }
+  .range:hover::-webkit-slider-thumb,
+  .range:focus-visible::-webkit-slider-thumb {
+    opacity: 1;
+  }
+  .range::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border: 0;
+    border-radius: 9999px;
+    background: #fff;
+  }
+
+  .login-bg {
+    background:
+      radial-gradient(60vmax 60vmax at 15% 20%, rgba(30, 215, 96, 0.35), transparent 60%),
+      radial-gradient(50vmax 50vmax at 85% 30%, rgba(120, 80, 255, 0.35), transparent 60%),
+      radial-gradient(55vmax 55vmax at 50% 95%, rgba(255, 90, 140, 0.3), transparent 60%),
+      #05060a;
+    background-size: 140% 140%;
+    animation: drift 18s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes drift {
+  from {
+    background-position: 0% 0%;
+  }
+  to {
+    background-position: 100% 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-bg {
+    animation: none;
+  }
+}
