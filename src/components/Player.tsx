@@ -145,7 +145,19 @@ export default function Player() {
             Visualizer
           </div>
           <div className="flex items-center gap-2">
-            <div className="glass flex rounded-full p-1" role="tablist" aria-label="Visualizer style">
+            <select
+              className="glass rounded-full px-3 py-2 text-xs text-white focus:outline-none lg:hidden"
+              value={mode}
+              onChange={(e) => setMode(e.target.value as VisualizerMode)}
+              aria-label="Visualizer style"
+            >
+              {VISUALIZER_MODES.map((m) => (
+                <option key={m.id} value={m.id} className="bg-neutral-900">
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            <div className="glass hidden rounded-full p-1 lg:flex" role="tablist" aria-label="Visualizer style">
               {VISUALIZER_MODES.map((m) => (
                 <button
                   key={m.id}

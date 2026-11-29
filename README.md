@@ -3,8 +3,8 @@
 A personal Next.js player for your Spotify account, with a full-screen visualizer that takes its colors from the current album art.
 
 - **Plays in the browser** as its own Spotify Connect device (Web Playback SDK), or **remote-controls** whatever device is already playing (phone, desktop app, speakers).
-- **Three visualizer styles**: Aurora, Orbit (a spinning record with a progress ring) and Waves. Colors come from the album art and fade between tracks. Motion slows when you pause and pulses when the track changes.
-- Search, play/pause, skip, seek, volume and device switching.
+- **Six visualizer styles**: Aurora, Orbit (a spinning record with a progress ring), Waves, Tunnel, Kaleido (a kaleidoscope made from the cover) and Mosaic (the cover as rippling tiles). Colors come from the album art and fade between tracks. Motion slows when you pause and pulses when the track changes.
+- Search songs and albums, play whole albums, play/pause, skip, seek, volume and device switching.
 - Controls fade out while music plays; move the mouse to bring them back.
 
 > **Why album-art driven?** Spotify streams are DRM-protected, so a web app can't read the audio itself, and Spotify no longer gives new apps its audio-analysis (beat/tempo) data. The visuals follow the album art, play/pause, track changes and progress. They don't react to individual beats.

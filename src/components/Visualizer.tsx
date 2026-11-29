@@ -3,12 +3,15 @@
 import { useEffect, useRef } from "react";
 import { DEFAULT_PALETTE, type Palette, type RGB, extractPalette, mix, rgba } from "@/lib/palette";
 
-export type VisualizerMode = "aurora" | "orbit" | "waves";
+export type VisualizerMode = "aurora" | "orbit" | "waves" | "tunnel" | "kaleido" | "mosaic";
 
 export const VISUALIZER_MODES: { id: VisualizerMode; label: string }[] = [
   { id: "aurora", label: "Aurora" },
   { id: "orbit", label: "Orbit" },
   { id: "waves", label: "Waves" },
+  { id: "tunnel", label: "Tunnel" },
+  { id: "kaleido", label: "Kaleido" },
+  { id: "mosaic", label: "Mosaic" },
 ];
 
 type Props = {
@@ -101,6 +104,38 @@ export default function Visualizer(props: Props) {
     let t = 0;
     let last = performance.now();
     let lastMode: VisualizerMode | null = null;
+
+    // Tunnel: rings at depths 0..1 (1 = far away), spawned at the far end.
+    const RINGS = 28;
+    const rings = Array.from({ length: RINGS }, (_, i) => ({ z: (i + 1) / RINGS, color: i % 5 }));
+    let ringSpawn = 0;
+
+    // Kaleido: the art mirrored into a 2x2 tile so it repeats seamlessly.
+    let mirror: { src: string; pattern: CanvasPattern | null; size: number } = { src: "", pattern: null, size: 1 };
+    const getMirrorPattern = (img: HTMLImageElement) => {
+      if (mirror.src === img.src) return mirror;
+      const size = 512;
+      const c = document.createElement("canvas");
+      c.width = size * 2;
+      c.height = size * 2;
+      const mc = c.getContext("2d")!;
+      for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
+        mc.setTransform(sx, 0, 0, sy, size, size);
+        mc.drawImage(img, 0, 0, size, size);
+      }
+      mirror = { src: img.src, pattern: ctx.createPattern(c, "repeat"), size: size * 2 };
+      return mirror;
+    };
+
+    // Mosaic: album art sampled down to one pixel per tile.
+    const sampler = document.createElement("canvas");
+    const samplerCtx = sampler.getContext("2d", { willReadFrequently: true })!;
+    let tiles: { key: string; cols: number; rows: number; data: Uint8ClampedArray | null } = {
+      key: "",
+      cols: 0,
+      rows: 0,
+      data: null,
+    };
     let raf = 0;
 
     const frame = (now: number) => {
@@ -133,7 +168,178 @@ export default function Visualizer(props: Props) {
 
       if (mode === "aurora") drawAurora();
       else if (mode === "orbit") drawOrbit(dt * speed, progress);
-      else drawWaves();
+      else if (mode === "waves") drawWaves();
+      else if (mode === "tunnel") drawTunnel(dt * speed, progress);
+      else if (mode === "kaleido") drawKaleido();
+      else drawMosaic();
+
+      function drawTunnel(step: number, prog: number) {
+        const m = Math.max(w, h);
+        // The vanishing point drifts a little so it feels like flying.
+        const cx = w / 2 + Math.sin(t * 0.37) * w * 0.06;
+        const cy = h / 2 + Math.cos(t * 0.29) * h * 0.06;
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = rgba(palette.background);
+        ctx.fillRect(0, 0, w, h);
+        const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, m * 0.25);
+        core.addColorStop(0, rgba(palette.colors[2], 0.25 * (0.3 + 0.7 * energy)));
+        core.addColorStop(1, rgba(palette.colors[2], 0));
+        ctx.fillStyle = core;
+        ctx.fillRect(0, 0, w, h);
+
+        const advance = step * 0.32;
+        for (const r of rings) {
+          r.z -= advance * r.z; // perspective: rings speed up as they get close
+          r.z -= advance * 0.04;
+        }
+        for (const r of rings) {
+          if (r.z <= 0.02) {
+            r.z += 1;
+            r.color = ringSpawn++ % 5;
+          }
+        }
+        rings.sort((a, b) => b.z - a.z);
+
+        ctx.globalCompositeOperation = "lighter";
+        const sides = 6;
+        for (const r of rings) {
+          const radius = (m * 0.07) / r.z;
+          if (radius > m * 1.6) continue;
+          const fade = Math.min(1, (1 - r.z) * 2.5) * Math.min(1, r.z * 12);
+          const twist = t * 0.25 + r.z * 2.2 + prog * Math.PI;
+          ctx.strokeStyle = rgba(palette.colors[r.color], 0.75 * fade * (0.35 + 0.65 * energy));
+          ctx.lineWidth = Math.max(1, (2.4 / r.z) * (1 + burst.current));
+          ctx.beginPath();
+          for (let i = 0; i <= sides; i++) {
+            const a = twist + (i / sides) * Math.PI * 2;
+            const x = cx + Math.cos(a) * radius;
+            const y = cy + Math.sin(a) * radius;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+      }
+
+      function drawKaleido() {
+        const cx = w / 2;
+        const cy = h / 2;
+        const R = Math.hypot(w, h) / 2 + 2;
+        const segments = 10;
+        const half = Math.PI / segments;
+        const img = art.current;
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = rgba(palette.background);
+        ctx.fillRect(0, 0, w, h);
+
+        const tileSize = Math.min(w, h) * (0.5 + 0.08 * Math.sin(t * 0.4)) * (1 + burst.current * 0.3);
+        for (let i = 0; i < segments * 2; i++) {
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(i * half + t * 0.05);
+          if (i % 2) ctx.scale(1, -1); // mirror every other wedge
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(R * Math.cos(-half / 2 - 0.004), R * Math.sin(-half / 2 - 0.004));
+          ctx.lineTo(R * Math.cos(half / 2 + 0.004), R * Math.sin(half / 2 + 0.004));
+          ctx.closePath();
+          ctx.clip();
+          // Slide and turn the (endlessly repeating) art inside the wedge.
+          const ox = Math.sin(t * 0.23) * tileSize * 0.6;
+          const oy = Math.cos(t * 0.19) * tileSize * 0.6;
+          const mp = img ? getMirrorPattern(img) : null;
+          if (mp?.pattern) {
+            const k = tileSize / mp.size;
+            mp.pattern.setTransform(
+              new DOMMatrix().rotate((t * 0.18 * 180) / Math.PI).translate(ox, oy).scale(k),
+            );
+            ctx.fillStyle = mp.pattern;
+            ctx.fillRect(-R, -R, R * 2, R * 2);
+          } else {
+            for (let k = 0; k < 5; k++) {
+              const gx = ox + Math.cos(t * 0.3 + k) * tileSize * 0.3;
+              const gy = oy + Math.sin(t * 0.25 + k * 2) * tileSize * 0.3;
+              const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, tileSize * 0.5);
+              g.addColorStop(0, rgba(palette.colors[k], 0.9));
+              g.addColorStop(1, rgba(palette.colors[k], 0));
+              ctx.fillStyle = g;
+              ctx.fillRect(-R, -R, R * 2, R * 2);
+            }
+          }
+          ctx.restore();
+        }
+
+        // Dim when paused, soften the edges, and add a glowing core.
+        const v = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.2, cx, cy, R);
+        v.addColorStop(0, "rgba(0,0,0,0)");
+        v.addColorStop(1, rgba(palette.background, 0.85));
+        ctx.fillStyle = v;
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = `rgba(0,0,0,${0.45 * (1 - energy)})`;
+        ctx.fillRect(0, 0, w, h);
+        ctx.globalCompositeOperation = "lighter";
+        const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.min(w, h) * 0.18);
+        glow.addColorStop(0, rgba(palette.colors[0], 0.35 * energy + burst.current * 0.4));
+        glow.addColorStop(1, rgba(palette.colors[0], 0));
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      function drawMosaic() {
+        const cell = Math.max(18, Math.min(w, h) / 20);
+        const cols = Math.ceil(w / cell);
+        const rows = Math.ceil(h / cell);
+        const img = art.current;
+        const key = `${img?.src ?? "none"}|${cols}x${rows}`;
+        if (tiles.key !== key) {
+          let data: Uint8ClampedArray | null = null;
+          if (img) {
+            // "Cover" crop the art to the grid's aspect ratio, one pixel per tile.
+            sampler.width = cols;
+            sampler.height = rows;
+            const iw = img.naturalWidth;
+            const ih = img.naturalHeight;
+            const scale = Math.max(cols / iw, rows / ih);
+            const sw = cols / scale;
+            const sh = rows / scale;
+            samplerCtx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, 0, 0, cols, rows);
+            data = samplerCtx.getImageData(0, 0, cols, rows).data;
+          }
+          tiles = { key, cols, rows, data };
+        }
+
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = rgba(palette.background);
+        ctx.fillRect(0, 0, w, h);
+        const ox = (w - cols * cell) / 2;
+        const oy = (h - rows * cell) / 2;
+        const ccx = cols / 2;
+        const ccy = rows / 2;
+        const rippleR = (1 - burst.current) * Math.hypot(ccx, ccy) * 1.2;
+        for (let y = 0; y < rows; y++) {
+          for (let x = 0; x < cols; x++) {
+            const d = Math.hypot(x - ccx, y - ccy);
+            // Two overlapping waves roll out from the middle; a ring sweeps outward on track change.
+            const wave = Math.sin(d * 0.55 - t * 2.4) * 0.5 + Math.sin((x + y) * 0.25 + t * 1.3) * 0.25;
+            const hit = burst.current > 0.02 ? Math.max(0, 1 - Math.abs(d - rippleR) / 2.5) * burst.current : 0;
+            const size = cell * Math.min(0.96, 0.5 + (0.12 + 0.3 * energy) * wave + 0.3 * energy + hit * 0.5);
+            let c: RGB;
+            if (tiles.data) {
+              const i = (y * cols + x) * 4;
+              c = [tiles.data[i], tiles.data[i + 1], tiles.data[i + 2]];
+            } else {
+              c = mix(palette.colors[(x + y) % 5], palette.colors[(x * 3 + y) % 5], 0.5);
+            }
+            const lift = 0.55 + 0.45 * energy + 0.25 * wave * energy + hit;
+            ctx.fillStyle = rgba(c, Math.min(1, lift));
+            const px = ox + x * cell + (cell - size) / 2;
+            const py = oy + y * cell + (cell - size) / 2;
+            ctx.beginPath();
+            ctx.roundRect(px, py, size, size, size * 0.22);
+            ctx.fill();
+          }
+        }
+      }
 
       function drawAurora() {
         const lw = low.width;
