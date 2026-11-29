@@ -67,7 +67,14 @@ export async function spotify<T = unknown>(
     } catch {}
     throw new SpotifyApiError(res.status, message || `Spotify API error ${res.status}`);
   }
-  return text ? (JSON.parse(text) as T) : null;
+  // Player commands (next, previous, play, pause, seek...) can answer 200 with
+  // an empty or non-JSON body, so only parse when it really is JSON.
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
 }
 
 // ---- Web API shapes we use ----
